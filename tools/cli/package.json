@@ -44,6 +44,7 @@
   },
   "devDependencies": {
     "@types/lodash-es": "^4.17.12",
-    "@types/node": "^22.0.0"
+    "@types/node": "^22.0.0",
+    "postcss-rtlcss": "^5.0.0"
   }
 }

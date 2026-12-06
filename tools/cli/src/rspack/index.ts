@@ -11,6 +11,7 @@ import type { sentryWebpackPlugin as SentryWebpackPluginFactory } from '@sentry/
 import { VanillaExtractPlugin } from '@vanilla-extract/webpack-plugin';
 import cssnano from 'cssnano';
 import { compact, merge } from 'lodash-es';
+import postcssRtlcss from 'postcss-rtlcss';
 
 import { queuedashScopePostcssPlugin } from '../postcss/queuedash-scope.js';
 import { productionCacheGroups } from '../rspack-shared/cache-group.js';
@@ -283,6 +284,9 @@ export function createHTMLTargetConfig(
                               : []),
                           ]
                         : [
+                            // Mirror physical left/right rules under
+                            // `[dir="rtl"]` (set on <html> for RTL languages).
+                            postcssRtlcss({ mode: 'combined', source: 'ltr' }),
                             cssnano({
                               preset: ['default', { convertValues: false }],
                             }),

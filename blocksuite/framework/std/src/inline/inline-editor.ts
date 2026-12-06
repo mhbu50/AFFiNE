@@ -128,6 +128,9 @@ export class InlineEditor<
   }
 
   private _mounted = false;
+
+  /** Whether `mount()` added `dir="auto"` to the root (so `unmount()` can undo it). */
+  private _autoDirApplied = false;
   get mounted() {
     return this._mounted;
   }
@@ -240,6 +243,13 @@ export class InlineEditor<
     this._eventSource = eventSource;
     this._eventSource.style.outline = 'none';
     this._rootElement.dataset.vRoot = 'true';
+    // Let each editable text pick its own direction from its first strong
+    // character (Arabic/Hebrew/Persian -> RTL, Latin -> LTR), unless the host
+    // set an explicit direction (e.g. code blocks force `ltr`).
+    if (!this._rootElement.hasAttribute('dir')) {
+      this._rootElement.setAttribute('dir', 'auto');
+      this._autoDirApplied = true;
+    }
     this.setReadonly(isReadonly);
 
     this._rootElement.replaceChildren();
@@ -262,7 +272,11 @@ export class InlineEditor<
         render(nothing, this.rootElement);
       }
       this.rootElement.removeAttribute(INLINE_ROOT_ATTR);
+      if (this._autoDirApplied) {
+        this.rootElement.removeAttribute('dir');
+      }
     }
+    this._autoDirApplied = false;
     this._rootElement = null;
     this._mounted = false;
     this.disposables.dispose();

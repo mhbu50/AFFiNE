@@ -401,6 +401,7 @@ export class RichText extends WithDisposable(ShadowlessElement) {
 
     return html`<div
       contenteditable=${this.readonly ? 'false' : 'true'}
+      dir=${this.textDirection}
       class=${classes}
     ></div>`;
   }
@@ -474,6 +475,15 @@ export class RichText extends WithDisposable(ShadowlessElement) {
 
   @property({ attribute: false })
   accessor wrapText = true;
+
+  /**
+   * Text direction of the editable area. `auto` (default) lets every block
+   * follow its own content, so right-to-left scripts such as Arabic, Hebrew
+   * and Persian render and edit right-to-left. Use `ltr` for content that must
+   * never flip, such as code.
+   */
+  @property({ attribute: false })
+  accessor textDirection: 'auto' | 'ltr' | 'rtl' = 'auto';
 
   @property({ attribute: false })
   accessor yText!: Y.Text | Text;

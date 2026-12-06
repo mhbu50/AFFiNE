@@ -478,6 +478,7 @@ export class CodeBlockComponent extends CaptionedBlockComponent<CodeBlockModel> 
           .enableClipboard=${false}
           .enableUndoRedo=${false}
           .wrapText=${this.model.props.wrap}
+          .textDirection=${'ltr'}
           .verticalScrollContainerGetter=${() => getViewportElement(this.host)}
           .vLineRenderer=${(vLine: VLine) => {
             return html`

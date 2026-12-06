@@ -1,32 +1,32 @@
-import { NotFoundException } from '@nestjs/common';
-import { McpAccessMode } from '@prisma/client';
-import test from 'ava';
+import { NotFoundException } from "@nestjs/common";
+import { McpAccessMode } from "@prisma/client";
+import test from "ava";
 import {
   applyUpdate,
   Array as YArray,
   Doc as YDoc,
   encodeStateAsUpdate,
   Map as YMap,
-} from 'yjs';
+} from "yjs";
 
-import { DocCreateIncompleteError, DocWriter } from '../../core/doc/writer';
+import { DocCreateIncompleteError, DocWriter } from "../../core/doc/writer";
 import {
   createDocWithMarkdown,
   extractWorkspaceLifecycleRootPages,
   mergeUpdates,
   parseYDocToMarkdown,
   updateDocProperties,
-} from '../../native';
-import { WorkspaceMcpProvider } from '../../plugins/copilot/mcp/provider';
-import { executeToolCall } from '../../plugins/copilot/runtime/tool/bridge';
+} from "../../native";
+import { WorkspaceMcpProvider } from "../../plugins/copilot/mcp/provider";
+import { executeToolCall } from "../../plugins/copilot/runtime/tool/bridge";
 import {
   buildDocCreateHandler,
   createDocCreateTool,
-} from '../../plugins/copilot/tools/doc-write';
+} from "../../plugins/copilot/tools/doc-write";
 
 function createLegacyArrayRootDoc(pages: Array<Record<string, unknown>>) {
   const doc = new YDoc();
-  doc.getMap('meta').set('pages', pages);
+  doc.getMap("meta").set("pages", pages);
   return Buffer.from(encodeStateAsUpdate(doc));
 }
 
@@ -41,7 +41,7 @@ function createWriterHarness(
       updates: Uint8Array[];
       expectedCurrentTimestamp?: number;
     }) => Promise<void> | void;
-  }
+  },
 ) {
   const pushed: Array<{
     docId: string;
@@ -83,9 +83,9 @@ function createWriterHarness(
       updates: Uint8Array[],
       editorId?: string,
       _expectedPermissionGeneration?: number,
-      _writeIntent?: 'update_doc' | 'create_doc',
+      _writeIntent?: "update_doc" | "create_doc",
       _protocolVersion?: number,
-      expectedCurrentTimestamp?: number
+      expectedCurrentTimestamp?: number,
     ) {
       await options?.onBeforePush?.({
         workspaceId,
@@ -98,7 +98,7 @@ function createWriterHarness(
         expectedCurrentTimestamp !== undefined &&
         currentTs !== expectedCurrentTimestamp
       ) {
-        throw new Error('doc_revision_conflict');
+        throw new Error("doc_revision_conflict");
       }
       pushed.push({ docId, updates, editor: editorId });
       const prev = initialDocs.get(docId);
@@ -123,7 +123,7 @@ function createWriterHarness(
       docId: string,
       updates: Uint8Array[],
       editorId?: string,
-      expectedCurrentTimestamp?: number
+      expectedCurrentTimestamp?: number,
     ) {
       const { timestamp } = await this.pushDocUpdates(
         workspaceId,
@@ -133,7 +133,7 @@ function createWriterHarness(
         undefined,
         undefined,
         undefined,
-        expectedCurrentTimestamp
+        expectedCurrentTimestamp,
       );
       return timestamp;
     },
@@ -157,46 +157,46 @@ function createWriterHarness(
   return { writer, createWriter, storage, pushed, emitted, initialDocs };
 }
 
-test('createDoc migrates legacy Any::Array root doc and registers new doc', async t => {
-  const workspaceId = 'ws-legacy-migrate';
+test("createDoc migrates legacy Any::Array root doc and registers new doc", async (t) => {
+  const workspaceId = "ws-legacy-migrate";
   const docs = new Map<string, Uint8Array>([
     [
       workspaceId,
-      createLegacyArrayRootDoc([{ id: 'existing-doc', title: 'Existing' }]),
+      createLegacyArrayRootDoc([{ id: "existing-doc", title: "Existing" }]),
     ],
   ]);
   const { writer, pushed, initialDocs } = createWriterHarness(docs);
 
   const { docId } = await writer.createDoc(
     workspaceId,
-    'Fresh Title',
-    '# Fresh Title\n\nBody',
-    'user-1'
+    "Fresh Title",
+    "# Fresh Title\n\nBody",
+    "user-1",
   );
 
   t.truthy(docId);
-  const rootPushes = pushed.filter(p => p.docId === workspaceId);
+  const rootPushes = pushed.filter((p) => p.docId === workspaceId);
   t.is(
     rootPushes.length,
     1,
-    'should push migration update and addDoc update in one atomic batch'
+    "should push migration update and addDoc update in one atomic batch",
   );
   t.is(rootPushes[0].updates.length, 2);
 
   const finalRoot = initialDocs.get(workspaceId)!;
   const pages = extractWorkspaceLifecycleRootPages(Buffer.from(finalRoot));
   t.deepEqual(
-    pages.map(p => p.docId),
-    ['existing-doc', docId]
+    pages.map((p) => p.docId),
+    ["existing-doc", docId],
   );
 });
 
-test('concurrent DocWriter instances coordinate legacy root migration via CAS even with interleaved root write', async t => {
-  const workspaceId = 'ws-concurrent-cas';
+test("concurrent DocWriter instances coordinate legacy root migration via CAS even with interleaved root write", async (t) => {
+  const workspaceId = "ws-concurrent-cas";
   const docs = new Map<string, Uint8Array>([
     [
       workspaceId,
-      createLegacyArrayRootDoc([{ id: 'existing-doc', title: 'Existing' }]),
+      createLegacyArrayRootDoc([{ id: "existing-doc", title: "Existing" }]),
     ],
   ]);
 
@@ -211,12 +211,12 @@ test('concurrent DocWriter instances coordinate legacy root migration via CAS ev
         interleavedInjected = true;
         // Inject an unrelated normal root doc write between read and commit to force CAS retry.
         const extra = new YDoc();
-        extra.getMap('meta').set('name', 'Interleaved Workspace Name');
+        extra.getMap("meta").set("name", "Interleaved Workspace Name");
         await harness.storage.pushDocUpdates(
           workspaceId,
           workspaceId,
           [Buffer.from(encodeStateAsUpdate(extra))],
-          'interleaver'
+          "interleaver",
         );
       }
     },
@@ -226,32 +226,32 @@ test('concurrent DocWriter instances coordinate legacy root migration via CAS ev
   const writerB = harness.createWriter();
 
   const [resA, resB] = await Promise.all([
-    writerA.createDoc(workspaceId, 'Doc A', '# Doc A', 'user-a'),
-    writerB.createDoc(workspaceId, 'Doc B', '# Doc B', 'user-b'),
+    writerA.createDoc(workspaceId, "Doc A", "# Doc A", "user-a"),
+    writerB.createDoc(workspaceId, "Doc B", "# Doc B", "user-b"),
   ]);
 
   const finalRoot = harness.initialDocs.get(workspaceId)!;
   const pages = extractWorkspaceLifecycleRootPages(Buffer.from(finalRoot));
-  const pageIds = pages.map(p => p.docId);
+  const pageIds = pages.map((p) => p.docId);
   t.is(pageIds.length, 3);
-  t.is(new Set(pageIds).size, 3, 'no duplicate page ids');
-  t.true(pageIds.includes('existing-doc'));
+  t.is(new Set(pageIds).size, 3, "no duplicate page ids");
+  t.true(pageIds.includes("existing-doc"));
   t.true(pageIds.includes(resA.docId));
   t.true(pageIds.includes(resB.docId));
 
   // Verify the migration batch only committed once across both instances.
   const migrationBatches = harness.pushed.filter(
-    p => p.docId === workspaceId && p.updates.length === 2
+    (p) => p.docId === workspaceId && p.updates.length === 2,
   );
   t.is(migrationBatches.length, 1);
 });
 
-test('createDoc rejects on root push DB error and registerDocInRootDoc recovers idempotently', async t => {
-  const workspaceId = 'ws-root-db-error';
+test("createDoc rejects on root push DB error and registerDocInRootDoc recovers idempotently", async (t) => {
+  const workspaceId = "ws-root-db-error";
   const docs = new Map<string, Uint8Array>([
     [
       workspaceId,
-      createLegacyArrayRootDoc([{ id: 'existing-doc', title: 'Existing' }]),
+      createLegacyArrayRootDoc([{ id: "existing-doc", title: "Existing" }]),
     ],
   ]);
 
@@ -259,14 +259,14 @@ test('createDoc rejects on root push DB error and registerDocInRootDoc recovers 
   const { writer, initialDocs } = createWriterHarness(docs, {
     async onBeforePush({ docId }) {
       if (docId === workspaceId && failRootPush) {
-        throw new Error('pg_connection_lost');
+        throw new Error("pg_connection_lost");
       }
     },
   });
 
   const err = await t.throwsAsync(
-    () => writer.createDoc(workspaceId, 'Recoverable Doc', '# Body', 'user-1'),
-    { instanceOf: DocCreateIncompleteError, message: /pg_connection_lost/ }
+    () => writer.createDoc(workspaceId, "Recoverable Doc", "# Body", "user-1"),
+    { instanceOf: DocCreateIncompleteError, message: /pg_connection_lost/ },
   );
   const createdDocId = err?.docId;
   t.truthy(createdDocId);
@@ -275,23 +275,23 @@ test('createDoc rejects on root push DB error and registerDocInRootDoc recovers 
   await writer.registerDocInRootDoc(
     workspaceId,
     createdDocId!,
-    'Recoverable Doc',
-    'user-1'
+    "Recoverable Doc",
+    "user-1",
   );
   // Second call for the same docId is idempotent.
   await writer.registerDocInRootDoc(
     workspaceId,
     createdDocId!,
-    'Recoverable Doc',
-    'user-1'
+    "Recoverable Doc",
+    "user-1",
   );
 
   const pages = extractWorkspaceLifecycleRootPages(
-    Buffer.from(initialDocs.get(workspaceId)!)
+    Buffer.from(initialDocs.get(workspaceId)!),
   );
   t.deepEqual(
-    pages.map(p => p.docId),
-    ['existing-doc', createdDocId!]
+    pages.map((p) => p.docId),
+    ["existing-doc", createdDocId!],
   );
 });
 
@@ -306,12 +306,12 @@ function createPermissionMock(options?: { denyDocUpdateUsers?: Set<string> }) {
             doc(_docId: string) {
               return {
                 async assert(action: string) {
-                  if (action === 'Doc.Update' && denied.has(userId)) {
-                    throw new Error('Doc.Update access denied');
+                  if (action === "Doc.Update" && denied.has(userId)) {
+                    throw new Error("Doc.Update access denied");
                   }
                 },
                 async can(action: string) {
-                  return !(action === 'Doc.Update' && denied.has(userId));
+                  return !(action === "Doc.Update" && denied.has(userId));
                 },
               };
             },
@@ -325,7 +325,7 @@ function createPermissionMock(options?: { denyDocUpdateUsers?: Set<string> }) {
 function readDocProperties(
   docs: Map<string, Uint8Array>,
   workspaceId: string,
-  docId: string
+  docId: string,
 ): { createdBy?: string; updatedBy?: string } {
   const bin = docs.get(`db$${workspaceId}$docProperties`);
   if (!bin) return {};
@@ -333,18 +333,18 @@ function readDocProperties(
   applyUpdate(ydoc, bin);
   const entry = ydoc.getMap(docId);
   return {
-    createdBy: entry.get('createdBy') as string | undefined,
-    updatedBy: entry.get('updatedBy') as string | undefined,
+    createdBy: entry.get("createdBy") as string | undefined,
+    updatedBy: entry.get("updatedBy") as string | undefined,
   };
 }
 
-test('MCP create_document recovers incomplete registration as collaborator without overwriting creator/updater or creating missing docs', async t => {
-  const workspaceId = 'ws-mcp-recover';
+test("MCP create_document recovers incomplete registration as collaborator without overwriting creator/updater or creating missing docs", async (t) => {
+  const workspaceId = "ws-mcp-recover";
   const propertiesDocId = `db$${workspaceId}$docProperties`;
   const docs = new Map<string, Uint8Array>([
     [
       workspaceId,
-      createLegacyArrayRootDoc([{ id: 'existing-doc', title: 'Existing' }]),
+      createLegacyArrayRootDoc([{ id: "existing-doc", title: "Existing" }]),
     ],
   ]);
 
@@ -353,7 +353,7 @@ test('MCP create_document recovers incomplete registration as collaborator witho
   const { writer, storage, pushed, initialDocs } = createWriterHarness(docs, {
     async onBeforePush({ docId }) {
       if (docId === propertiesDocId && failPropertiesPush) {
-        throw new Error('pg_connection_lost');
+        throw new Error("pg_connection_lost");
       }
     },
   });
@@ -362,13 +362,14 @@ test('MCP create_document recovers incomplete registration as collaborator witho
     getDoc: (wsId: string, docId: string) => storage.getDoc(wsId, docId),
   };
   const ac = createPermissionMock({
-    denyDocUpdateUsers: new Set(['unauthorized-user']),
+    denyDocUpdateUsers: new Set(["unauthorized-user"]),
   });
   const provider = new WorkspaceMcpProvider(
     ac as any,
     reader as any,
     writer,
-    {} as any
+    {} as any,
+    {} as any,
   );
 
   const prevEnv = (globalThis as any).env;
@@ -380,18 +381,18 @@ test('MCP create_document recovers incomplete registration as collaborator witho
 
   try {
     const authorServer = await provider.for(
-      'user-1',
+      "user-1",
       workspaceId,
-      McpAccessMode.READ_WRITE
+      McpAccessMode.READ_WRITE,
     );
     const authorCreateTool = authorServer.tools.find(
-      tool => tool.name === 'create_document'
+      (tool) => tool.name === "create_document",
     )!;
 
     // 1. Author's initial call fails during properties write; parse docId strictly from error payload.
     const first = await authorCreateTool.execute(
-      { title: 'MCP Recoverable', content: '# MCP Recoverable\n\nBody text' },
-      { signal: new AbortController().signal }
+      { title: "MCP Recoverable", content: "# MCP Recoverable\n\nBody text" },
+      { signal: new AbortController().signal },
     );
     t.true(first.isError);
     const errorPayload = JSON.parse(first.content[0].text) as {
@@ -402,7 +403,7 @@ test('MCP create_document recovers incomplete registration as collaborator witho
       message: string;
     };
     t.false(errorPayload.success);
-    t.is(errorPayload.code, 'doc_create_incomplete');
+    t.is(errorPayload.code, "doc_create_incomplete");
     t.true(errorPayload.retryable);
     const recoveredDocId = errorPayload.docId;
     t.truthy(recoveredDocId);
@@ -410,22 +411,22 @@ test('MCP create_document recovers incomplete registration as collaborator witho
     // 2. Restore DB and let a DIFFERENT authorized collaborator recover (and replay twice).
     failPropertiesPush = false;
     const collabServer = await provider.for(
-      'collaborator-2',
+      "collaborator-2",
       workspaceId,
-      McpAccessMode.READ_WRITE
+      McpAccessMode.READ_WRITE,
     );
     const collabCreateTool = collabServer.tools.find(
-      tool => tool.name === 'create_document'
+      (tool) => tool.name === "create_document",
     )!;
 
     for (let replay = 0; replay < 2; replay++) {
       const res = await collabCreateTool.execute(
         {
-          title: 'Collaborator Fallback Title',
-          content: 'Ignored content',
+          title: "Collaborator Fallback Title",
+          content: "Ignored content",
           docId: recoveredDocId,
         },
-        { signal: new AbortController().signal }
+        { signal: new AbortController().signal },
       );
       t.falsy(res.isError);
       const payload = JSON.parse(res.content[0].text) as {
@@ -437,18 +438,18 @@ test('MCP create_document recovers incomplete registration as collaborator witho
     }
 
     // Body pushed only once; creator/updater preserved as original author 'user-1'.
-    t.is(pushed.filter(p => p.docId === recoveredDocId).length, 1);
+    t.is(pushed.filter((p) => p.docId === recoveredDocId).length, 1);
     t.deepEqual(readDocProperties(initialDocs, workspaceId, recoveredDocId), {
-      createdBy: 'user-1',
-      updatedBy: 'user-1',
+      createdBy: "user-1",
+      updatedBy: "user-1",
     });
 
     const pages = extractWorkspaceLifecycleRootPages(
-      Buffer.from(initialDocs.get(workspaceId)!)
+      Buffer.from(initialDocs.get(workspaceId)!),
     );
     t.deepEqual(
-      pages.map(p => p.docId),
-      ['existing-doc', recoveredDocId]
+      pages.map((p) => p.docId),
+      ["existing-doc", recoveredDocId],
     );
 
     // 3. After a third editor updates the doc, collaborator calling create_document with docId
@@ -456,65 +457,65 @@ test('MCP create_document recovers incomplete registration as collaborator witho
     await writer.updateDocMeta(
       workspaceId,
       recoveredDocId,
-      { title: 'Updated Title by editor-3' },
-      'editor-3'
+      { title: "Updated Title by editor-3" },
+      "editor-3",
     );
     const pushCountBeforeNoop = pushed.length;
     const noopRes = await collabCreateTool.execute(
       {
-        title: 'Should Not Overwrite',
-        content: 'Should Not Overwrite',
+        title: "Should Not Overwrite",
+        content: "Should Not Overwrite",
         docId: recoveredDocId,
       },
-      { signal: new AbortController().signal }
+      { signal: new AbortController().signal },
     );
     t.falsy(noopRes.isError);
     t.is(
       pushed.length,
       pushCountBeforeNoop,
-      'no storage writes on already-complete doc'
+      "no storage writes on already-complete doc",
     );
     t.deepEqual(readDocProperties(initialDocs, workspaceId, recoveredDocId), {
-      createdBy: 'user-1',
-      updatedBy: 'editor-3',
+      createdBy: "user-1",
+      updatedBy: "editor-3",
     });
 
     // 4. Negative cases: nonexistent docId fails with not found without creating any doc.
     const missingRes = await collabCreateTool.execute(
-      { title: 'Ghost', content: 'Body', docId: 'nonexistent-doc-id' },
-      { signal: new AbortController().signal }
+      { title: "Ghost", content: "Body", docId: "nonexistent-doc-id" },
+      { signal: new AbortController().signal },
     );
     t.true(missingRes.isError);
     t.regex(missingRes.content[0].text, /not found/i);
-    t.false(initialDocs.has('nonexistent-doc-id'));
+    t.false(initialDocs.has("nonexistent-doc-id"));
 
     // Reserved IDs rejected.
     const reservedRes = await authorCreateTool.execute(
-      { title: 'Bad', content: 'Body', docId: workspaceId },
-      { signal: new AbortController().signal }
+      { title: "Bad", content: "Body", docId: workspaceId },
+      { signal: new AbortController().signal },
     );
     t.true(reservedRes.isError);
     t.regex(reservedRes.content[0].text, /Invalid document ID/);
 
     const dbReservedRes = await authorCreateTool.execute(
-      { title: 'Bad', content: 'Body', docId: propertiesDocId },
-      { signal: new AbortController().signal }
+      { title: "Bad", content: "Body", docId: propertiesDocId },
+      { signal: new AbortController().signal },
     );
     t.true(dbReservedRes.isError);
     t.regex(dbReservedRes.content[0].text, /Invalid document ID/);
 
     // Unauthorized user without Doc.Update rejected.
     const unauthServer = await provider.for(
-      'unauthorized-user',
+      "unauthorized-user",
       workspaceId,
-      McpAccessMode.READ_WRITE
+      McpAccessMode.READ_WRITE,
     );
     const unauthCreateTool = unauthServer.tools.find(
-      tool => tool.name === 'create_document'
+      (tool) => tool.name === "create_document",
     )!;
     const deniedRes = await unauthCreateTool.execute(
-      { title: 'Hijack', content: 'Body', docId: recoveredDocId },
-      { signal: new AbortController().signal }
+      { title: "Hijack", content: "Body", docId: recoveredDocId },
+      { signal: new AbortController().signal },
     );
     t.true(deniedRes.isError);
     t.regex(deniedRes.content[0].text, /Doc\.Update access denied/);
@@ -523,8 +524,8 @@ test('MCP create_document recovers incomplete registration as collaborator witho
   }
 });
 
-test('DocWriter.updateDoc updates a created markdown doc with repeated characters', async t => {
-  const workspaceId = 'ws-update-doc-markdown';
+test("DocWriter.updateDoc updates a created markdown doc with repeated characters", async (t) => {
+  const workspaceId = "ws-update-doc-markdown";
   const docs = new Map<string, Uint8Array>([
     [workspaceId, createLegacyArrayRootDoc([])],
   ]);
@@ -532,49 +533,49 @@ test('DocWriter.updateDoc updates a created markdown doc with repeated character
 
   const { docId } = await writer.createDoc(
     workspaceId,
-    'MCP update test',
-    'Line one.',
-    'user-1'
+    "MCP update test",
+    "Line one.",
+    "user-1",
   );
-  await writer.updateDoc(workspaceId, docId, 'Line one, edited.', 'user-1');
+  await writer.updateDoc(workspaceId, docId, "Line one, edited.", "user-1");
 
   const updated = initialDocs.get(docId)!;
   const parsed = parseYDocToMarkdown(Buffer.from(updated), docId);
-  t.is(parsed.title, 'MCP update test');
-  t.is(parsed.markdown.trim(), 'Line one, edited.');
+  t.is(parsed.title, "MCP update test");
+  t.is(parsed.markdown.trim(), "Line one, edited.");
 });
 
-test('MCP update tools return not found only for NotFoundException', async t => {
-  const workspaceId = 'ws-mcp-update-errors';
-  const docId = 'doc-1';
+test("MCP update tools return not found only for NotFoundException", async (t) => {
+  const workspaceId = "ws-mcp-update-errors";
+  const docId = "doc-1";
   const tools = [
     {
-      name: 'update_document',
-      method: 'updateDoc' as const,
-      args: { docId, content: 'Updated body' },
-      prefix: 'Failed to update document',
+      name: "update_document",
+      method: "updateDoc" as const,
+      args: { docId, content: "Updated body" },
+      prefix: "Failed to update document",
     },
     {
-      name: 'update_document_meta',
-      method: 'updateDocMeta' as const,
-      args: { docId, title: 'Updated title' },
-      prefix: 'Failed to update document metadata',
+      name: "update_document_meta",
+      method: "updateDocMeta" as const,
+      args: { docId, title: "Updated title" },
+      prefix: "Failed to update document metadata",
     },
   ];
   const errorCases = [
     {
-      label: 'Error',
-      thrown: new Error('source_merge: ambiguous_identity'),
+      label: "Error",
+      thrown: new Error("source_merge: ambiguous_identity"),
       expected: (prefix: string) =>
         `${prefix}: source_merge: ambiguous_identity`,
     },
     {
-      label: 'non-Error',
-      thrown: 'unexpected failure',
+      label: "non-Error",
+      thrown: "unexpected failure",
       expected: (prefix: string) => `${prefix}: Unknown error`,
     },
     {
-      label: 'NotFoundException',
+      label: "NotFoundException",
       thrown: new NotFoundException(`Document ${docId} not found`),
       expected: () => `Doc with id ${docId} not found.`,
     },
@@ -595,14 +596,15 @@ test('MCP update tools return not found only for NotFoundException', async t => 
           createPermissionMock() as any,
           {} as any,
           writerMock as any,
-          {} as any
+          {} as any,
+          {} as any,
         );
         const server = await provider.for(
-          'user-1',
+          "user-1",
           workspaceId,
-          McpAccessMode.READ_WRITE
+          McpAccessMode.READ_WRITE,
         );
-        const tool = server.tools.find(item => item.name === toolSpec.name)!;
+        const tool = server.tools.find((item) => item.name === toolSpec.name)!;
         const result = await tool.execute(toolSpec.args, {
           signal: new AbortController().signal,
         });
@@ -611,7 +613,7 @@ test('MCP update tools return not found only for NotFoundException', async t => 
         t.is(
           result.content[0].text,
           errorCase.expected(toolSpec.prefix),
-          `${toolSpec.name} (${errorCase.label})`
+          `${toolSpec.name} (${errorCase.label})`,
         );
       }
     }
@@ -620,13 +622,13 @@ test('MCP update tools return not found only for NotFoundException', async t => 
   }
 });
 
-test('Copilot doc_create via executeToolCall recovers from error message hint and rejects unknown retry keys', async t => {
-  const workspaceId = 'ws-copilot-recover';
+test("Copilot doc_create via executeToolCall recovers from error message hint and rejects unknown retry keys", async (t) => {
+  const workspaceId = "ws-copilot-recover";
   const propertiesDocId = `db$${workspaceId}$docProperties`;
   const docs = new Map<string, Uint8Array>([
     [
       workspaceId,
-      createLegacyArrayRootDoc([{ id: 'existing-doc', title: 'Existing' }]),
+      createLegacyArrayRootDoc([{ id: "existing-doc", title: "Existing" }]),
     ],
   ]);
 
@@ -635,40 +637,40 @@ test('Copilot doc_create via executeToolCall recovers from error message hint an
   const { writer, pushed, initialDocs } = createWriterHarness(docs, {
     async onBeforePush({ docId }) {
       if (docId === workspaceId && failRootPush) {
-        throw new Error('pg_connection_lost');
+        throw new Error("pg_connection_lost");
       }
     },
   });
 
   const ac = createPermissionMock({
-    denyDocUpdateUsers: new Set(['unauthorized-user']),
+    denyDocUpdateUsers: new Set(["unauthorized-user"]),
   });
   const handler = buildDocCreateHandler(writer, ac as any);
   const authorTools = {
     doc_create: createDocCreateTool(
-      handler.bind(null, { user: 'user-1', workspace: workspaceId } as any)
+      handler.bind(null, { user: "user-1", workspace: workspaceId } as any),
     ),
   };
   const collabTools = {
     doc_create: createDocCreateTool(
       handler.bind(null, {
-        user: 'collaborator-2',
+        user: "collaborator-2",
         workspace: workspaceId,
-      } as any)
+      } as any),
     ),
   };
 
   const firstCall = await executeToolCall(
     authorTools,
     {
-      callId: 'call-1',
-      name: 'doc_create',
+      callId: "call-1",
+      name: "doc_create",
       args: {
-        title: 'Copilot Recoverable',
-        content: '# Copilot Recoverable\n\nBody',
+        title: "Copilot Recoverable",
+        content: "# Copilot Recoverable\n\nBody",
       },
     },
-    {} as any
+    {} as any,
   );
   const first = firstCall.output as {
     type?: string;
@@ -677,21 +679,21 @@ test('Copilot doc_create via executeToolCall recovers from error message hint an
     message?: string;
     locator?: { doc_id?: string; docId?: string };
   };
-  t.is(first.type, 'error');
-  t.is(first.code, 'doc_create_incomplete');
+  t.is(first.type, "error");
+  t.is(first.code, "doc_create_incomplete");
   t.true(first.retryable);
-  const retryMatch = /retry with (\w+)="([^"]+)"/.exec(first.message ?? '');
+  const retryMatch = /retry with (\w+)="([^"]+)"/.exec(first.message ?? "");
   t.truthy(
     retryMatch,
-    'error message must include machine-parseable retry hint'
+    "error message must include machine-parseable retry hint",
   );
   const [, retryKey, recoveredDocId] = retryMatch!;
-  t.is(retryKey, 'doc_id');
+  t.is(retryKey, "doc_id");
   t.is(first.locator?.doc_id, recoveredDocId);
   t.is(first.locator?.docId, recoveredDocId);
 
   const propsPushesBeforeRecovery = pushed.filter(
-    p => p.docId === propertiesDocId
+    (p) => p.docId === propertiesDocId,
   ).length;
   t.is(propsPushesBeforeRecovery, 1);
 
@@ -701,14 +703,14 @@ test('Copilot doc_create via executeToolCall recovers from error message hint an
       collabTools,
       {
         callId: `call-retry-${replay}`,
-        name: 'doc_create',
+        name: "doc_create",
         args: {
-          title: 'Collaborator Fallback',
-          content: 'Ignored',
+          title: "Collaborator Fallback",
+          content: "Ignored",
           [retryKey]: recoveredDocId,
         },
       },
-      {} as any
+      {} as any,
     );
     t.falsy(retryCall.isError);
     const res = retryCall.output as {
@@ -718,122 +720,122 @@ test('Copilot doc_create via executeToolCall recovers from error message hint an
     };
     t.true(res.success);
     t.is(res.docId, recoveredDocId);
-    t.regex(res.message ?? '', /registration completed/);
+    t.regex(res.message ?? "", /registration completed/);
   }
 
   // Body pushed once; properties NOT rewritten when already populated; root has 1 entry.
-  t.is(pushed.filter(p => p.docId === recoveredDocId).length, 1);
+  t.is(pushed.filter((p) => p.docId === recoveredDocId).length, 1);
   t.is(
-    pushed.filter(p => p.docId === propertiesDocId).length,
+    pushed.filter((p) => p.docId === propertiesDocId).length,
     propsPushesBeforeRecovery,
-    'must not rewrite db$docProperties when createdBy and updatedBy already exist'
+    "must not rewrite db$docProperties when createdBy and updatedBy already exist",
   );
   t.deepEqual(readDocProperties(initialDocs, workspaceId, recoveredDocId), {
-    createdBy: 'user-1',
-    updatedBy: 'user-1',
+    createdBy: "user-1",
+    updatedBy: "user-1",
   });
   const pages = extractWorkspaceLifecycleRootPages(
-    Buffer.from(initialDocs.get(workspaceId)!)
+    Buffer.from(initialDocs.get(workspaceId)!),
   );
   t.deepEqual(
-    pages.map(p => p.docId),
-    ['existing-doc', recoveredDocId]
+    pages.map((p) => p.docId),
+    ["existing-doc", recoveredDocId],
   );
 
   // Unknown retry field (e.g. documentId) must be rejected by .strict() without creating a second doc!
   const unknownKeyCall = await executeToolCall(
     collabTools,
     {
-      callId: 'call-unknown-key',
-      name: 'doc_create',
+      callId: "call-unknown-key",
+      name: "doc_create",
       args: {
-        title: 'Duplicate Risk',
-        content: 'Body',
+        title: "Duplicate Risk",
+        content: "Body",
         documentId: recoveredDocId,
       },
     },
-    {} as any
+    {} as any,
   );
   t.true(unknownKeyCall.isError);
   t.deepEqual(
     [...initialDocs.keys()].filter(
-      id => id !== workspaceId && !id.startsWith('db$')
+      (id) => id !== workspaceId && !id.startsWith("db$"),
     ),
-    [recoveredDocId]
+    [recoveredDocId],
   );
 
   // Nonexistent doc_id rejected without creating any doc
   const missingCall = await executeToolCall(
     collabTools,
     {
-      callId: 'call-missing',
-      name: 'doc_create',
-      args: { title: 'Ghost', content: 'Body', doc_id: 'does-not-exist' },
+      callId: "call-missing",
+      name: "doc_create",
+      args: { title: "Ghost", content: "Body", doc_id: "does-not-exist" },
     },
-    {} as any
+    {} as any,
   );
   const missing = missingCall.output as { type?: string; message?: string };
-  t.is(missing.type, 'error');
-  t.regex(missing.message ?? '', /not found/i);
-  t.false(initialDocs.has('does-not-exist'));
+  t.is(missing.type, "error");
+  t.regex(missing.message ?? "", /not found/i);
+  t.false(initialDocs.has("does-not-exist"));
 
   // Reserved ID rejected
   const badIdCall = await executeToolCall(
     authorTools,
     {
-      callId: 'call-bad-id',
-      name: 'doc_create',
-      args: { title: 'Bad', content: 'Body', doc_id: propertiesDocId },
+      callId: "call-bad-id",
+      name: "doc_create",
+      args: { title: "Bad", content: "Body", doc_id: propertiesDocId },
     },
-    {} as any
+    {} as any,
   );
   const badId = badIdCall.output as { type?: string; message?: string };
-  t.is(badId.type, 'error');
-  t.regex(badId.message ?? '', /Invalid document ID/);
+  t.is(badId.type, "error");
+  t.regex(badId.message ?? "", /Invalid document ID/);
 
   // Existing doc_id without Doc.Update permission rejected
   const unauthTools = {
     doc_create: createDocCreateTool(
       handler.bind(null, {
-        user: 'unauthorized-user',
+        user: "unauthorized-user",
         workspace: workspaceId,
-      } as any)
+      } as any),
     ),
   };
   const deniedCall = await executeToolCall(
     unauthTools,
     {
-      callId: 'call-denied',
-      name: 'doc_create',
-      args: { title: 'Hijack', content: 'Body', doc_id: recoveredDocId },
+      callId: "call-denied",
+      name: "doc_create",
+      args: { title: "Hijack", content: "Body", doc_id: recoveredDocId },
     },
-    {} as any
+    {} as any,
   );
   const denied = deniedCall.output as { type?: string; message?: string };
-  t.is(denied.type, 'error');
-  t.regex(denied.message ?? '', /Doc\.Update access denied/);
+  t.is(denied.type, "error");
+  t.regex(denied.message ?? "", /Doc\.Update access denied/);
 });
 
-test('recoverDocCreation uses CAS on db$docProperties so interleaved updatedBy is never overwritten', async t => {
-  const workspaceId = 'ws-props-cas';
+test("recoverDocCreation uses CAS on db$docProperties so interleaved updatedBy is never overwritten", async (t) => {
+  const workspaceId = "ws-props-cas";
   const propertiesDocId = `db$${workspaceId}$docProperties`;
   const docs = new Map<string, Uint8Array>([
     [
       workspaceId,
-      createLegacyArrayRootDoc([{ id: 'existing-doc', title: 'Existing' }]),
+      createLegacyArrayRootDoc([{ id: "existing-doc", title: "Existing" }]),
     ],
   ]);
 
   let failFirstProps = true;
   let interleavedInjected = false;
-  let recoveryDocId = '';
+  let recoveryDocId = "";
   let harness!: ReturnType<typeof createWriterHarness>;
   harness = createWriterHarness(docs, {
     async onBeforePush({ docId, expectedCurrentTimestamp }) {
       if (docId !== propertiesDocId) return;
       if (failFirstProps) {
         failFirstProps = false;
-        throw new Error('pg_connection_lost');
+        throw new Error("pg_connection_lost");
       }
       if (!interleavedInjected && expectedCurrentTimestamp !== undefined) {
         interleavedInjected = true;
@@ -842,13 +844,13 @@ test('recoverDocCreation uses CAS on db$docProperties so interleaved updatedBy i
           propertiesDocId,
           recoveryDocId,
           undefined,
-          'interleaved-editor-3'
+          "interleaved-editor-3",
         );
         await harness.storage.pushDocUpdatesTrusted(
           workspaceId,
           propertiesDocId,
           [interleavedUpdate],
-          'interleaved-editor-3'
+          "interleaved-editor-3",
         );
       }
     },
@@ -858,39 +860,39 @@ test('recoverDocCreation uses CAS on db$docProperties so interleaved updatedBy i
     () =>
       harness.writer.createDoc(
         workspaceId,
-        'CAS Props Doc',
-        '# Body',
-        'user-1'
+        "CAS Props Doc",
+        "# Body",
+        "user-1",
       ),
-    { instanceOf: DocCreateIncompleteError }
+    { instanceOf: DocCreateIncompleteError },
   );
   recoveryDocId = err!.docId;
 
   await harness.writer.recoverDocCreation(
     workspaceId,
     recoveryDocId,
-    'Fallback',
-    'collaborator-2'
+    "Fallback",
+    "collaborator-2",
   );
 
   t.true(interleavedInjected);
   t.deepEqual(readDocProperties(docs, workspaceId, recoveryDocId), {
-    createdBy: 'user-1',
-    updatedBy: 'interleaved-editor-3',
+    createdBy: "user-1",
+    updatedBy: "interleaved-editor-3",
   });
 });
 
-test('recoverDocCreation leaves createdBy unset for legacy doc without traceable creator record', async t => {
-  const workspaceId = 'ws-legacy-no-creator';
-  const legacyDocId = 'legacy-doc-1';
+test("recoverDocCreation leaves createdBy unset for legacy doc without traceable creator record", async (t) => {
+  const workspaceId = "ws-legacy-no-creator";
+  const legacyDocId = "legacy-doc-1";
   const legacyDocBin = createDocWithMarkdown(
-    'Legacy Doc',
-    'Edited body',
+    "Legacy Doc",
+    "Edited body",
     legacyDocId,
     {
-      actorUserId: 'later-editor',
+      actorUserId: "later-editor",
       timestampMs: 1000,
-    }
+    },
   );
   const docs = new Map<string, Uint8Array>([
     [workspaceId, createLegacyArrayRootDoc([])],
@@ -899,26 +901,26 @@ test('recoverDocCreation leaves createdBy unset for legacy doc without traceable
 
   // Simulate legacy doc with no traceable creator record (creator=undefined) and editor='later-editor'.
   const { writer } = createWriterHarness(docs, {
-    initialEditors: new Map([[legacyDocId, 'later-editor']]),
+    initialEditors: new Map([[legacyDocId, "later-editor"]]),
   });
 
   await writer.recoverDocCreation(
     workspaceId,
     legacyDocId,
-    'Fallback',
-    'collaborator-2'
+    "Fallback",
+    "collaborator-2",
   );
 
   t.deepEqual(readDocProperties(docs, workspaceId, legacyDocId), {
     createdBy: undefined,
-    updatedBy: 'later-editor',
+    updatedBy: "later-editor",
   });
 });
 
-test('createDoc warns and does not fail when root doc cannot be migrated', async t => {
-  const workspaceId = 'ws-corrupt-root';
+test("createDoc warns and does not fail when root doc cannot be migrated", async (t) => {
+  const workspaceId = "ws-corrupt-root";
   const corruptRoot = new YDoc();
-  corruptRoot.getMap('meta').set('pages', 'not-an-array');
+  corruptRoot.getMap("meta").set("pages", "not-an-array");
   const docs = new Map<string, Uint8Array>([
     [workspaceId, Buffer.from(encodeStateAsUpdate(corruptRoot))],
   ]);
@@ -926,26 +928,26 @@ test('createDoc warns and does not fail when root doc cannot be migrated', async
 
   const { docId } = await writer.createDoc(
     workspaceId,
-    'Safe Doc',
-    'hello',
-    'user-1'
+    "Safe Doc",
+    "hello",
+    "user-1",
   );
 
   t.truthy(docId);
   t.truthy(initialDocs.get(docId));
 });
 
-test('updateDocMeta skips empty title update and updates root doc via native helper', async t => {
-  const workspaceId = 'ws-meta-title';
-  const docId = 'doc-1';
-  const initialDoc = createDocWithMarkdown('Old Title', 'body', docId);
+test("updateDocMeta skips empty title update and updates root doc via native helper", async (t) => {
+  const workspaceId = "ws-meta-title";
+  const docId = "doc-1";
+  const initialDoc = createDocWithMarkdown("Old Title", "body", docId);
   const rootDoc = new YDoc();
   const pages = new YArray<YMap<unknown>>();
   const pageMap = new YMap<unknown>();
-  pageMap.set('id', docId);
-  pageMap.set('title', 'Old Title');
+  pageMap.set("id", docId);
+  pageMap.set("title", "Old Title");
   pages.push([pageMap]);
-  rootDoc.getMap('meta').set('pages', pages);
+  rootDoc.getMap("meta").set("pages", pages);
   const rootBin = Buffer.from(encodeStateAsUpdate(rootDoc));
 
   const docs = new Map<string, Uint8Array>([
@@ -955,20 +957,20 @@ test('updateDocMeta skips empty title update and updates root doc via native hel
   const { writer, pushed, initialDocs } = createWriterHarness(docs);
 
   // Unchanged title should not push doc update or root update
-  await writer.updateDocMeta(workspaceId, docId, { title: 'Old Title' }, 'u1');
-  t.false(pushed.some(p => p.docId === docId));
-  t.false(pushed.some(p => p.docId === workspaceId));
+  await writer.updateDocMeta(workspaceId, docId, { title: "Old Title" }, "u1");
+  t.false(pushed.some((p) => p.docId === docId));
+  t.false(pushed.some((p) => p.docId === workspaceId));
 
   // Changed title should push both doc and root updates
-  await writer.updateDocMeta(workspaceId, docId, { title: 'New Title' }, 'u1');
-  t.true(pushed.some(p => p.docId === docId));
-  t.true(pushed.some(p => p.docId === workspaceId));
+  await writer.updateDocMeta(workspaceId, docId, { title: "New Title" }, "u1");
+  t.true(pushed.some((p) => p.docId === docId));
+  t.true(pushed.some((p) => p.docId === workspaceId));
 
   const updatedRoot = new YDoc();
   applyUpdate(updatedRoot, initialDocs.get(workspaceId)!);
-  const updatedPages = updatedRoot.getMap('meta').toJSON().pages as Array<{
+  const updatedPages = updatedRoot.getMap("meta").toJSON().pages as Array<{
     id: string;
     title: string;
   }>;
-  t.is(updatedPages[0].title, 'New Title');
+  t.is(updatedPages[0].title, "New Title");
 });

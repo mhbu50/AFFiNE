@@ -4,10 +4,16 @@ import {
   Logger,
   NotFoundException,
   Optional,
-} from '@nestjs/common';
-import { nanoid } from 'nanoid';
+} from "@nestjs/common";
+import { nanoid } from "nanoid";
+import {
+  applyUpdate,
+  Doc as YDoc,
+  encodeStateAsUpdate,
+  encodeStateVector,
+} from "yjs";
 
-import { EventBus, metrics, Mutex } from '../../base';
+import { EventBus, metrics, Mutex } from "../../base";
 import {
   addDocToRootDoc,
   createDocWithMarkdown,
@@ -19,13 +25,13 @@ import {
   updateDocTitle,
   updateDocWithMarkdown,
   updateExistingRootDocMetaTitle,
-} from '../../native';
+} from "../../native";
 import {
   backendRuntimeErrorCode,
   BackendRuntimeProvider,
-} from '../backend-runtime';
-import { PgWorkspaceDocStorageAdapter } from './adapters/workspace';
-import type { DocRecord } from './storage';
+} from "../backend-runtime";
+import { PgWorkspaceDocStorageAdapter } from "./adapters/workspace";
+import type { DocRecord } from "./storage";
 
 export interface CreateDocResult {
   docId: string;
@@ -38,9 +44,9 @@ export class DocCreateIncompleteError extends Error {
     const causeMessage = cause instanceof Error ? cause.message : String(cause);
     super(
       `Document ${docId} created, but workspace registration failed: ${causeMessage}; retry with docId="${docId}" to finish registration`,
-      { cause }
+      { cause },
     );
-    this.name = 'DocCreateIncompleteError';
+    this.name = "DocCreateIncompleteError";
     this.docId = docId;
   }
 }
@@ -51,8 +57,8 @@ export interface UpdateDocResult {
 
 declare global {
   interface Events {
-    'doc.updates.pushed': {
-      spaceType: 'workspace' | 'userspace';
+    "doc.updates.pushed": {
+      spaceType: "workspace" | "userspace";
       spaceId: string;
       docId: string;
       updates: Uint8Array[];
@@ -66,12 +72,12 @@ const errorMessage = (error: unknown) =>
   error instanceof Error ? error.message : String(error);
 
 const isRevisionConflict = (error: unknown) =>
-  backendRuntimeErrorCode(error) === 'doc_revision_conflict' ||
-  errorMessage(error).includes('doc_revision_conflict');
+  backendRuntimeErrorCode(error) === "doc_revision_conflict" ||
+  errorMessage(error).includes("doc_revision_conflict");
 
 const sleepBackoff = (attempt: number) =>
-  new Promise<void>(resolve =>
-    setTimeout(resolve, 10 + attempt * 15 + Math.floor(Math.random() * 20))
+  new Promise<void>((resolve) =>
+    setTimeout(resolve, 10 + attempt * 15 + Math.floor(Math.random() * 20)),
   );
 
 @Injectable()
@@ -82,7 +88,7 @@ export class DocWriter {
     private readonly storage: PgWorkspaceDocStorageAdapter,
     private readonly event: EventBus,
     private readonly runtime: BackendRuntimeProvider,
-    @Optional() private readonly mutex?: Mutex
+    @Optional() private readonly mutex?: Mutex,
   ) {}
 
   /**
@@ -98,12 +104,12 @@ export class DocWriter {
     workspaceId: string,
     title: string,
     markdown: string,
-    editorId: string
+    editorId: string,
   ): Promise<CreateDocResult> {
     const docId = nanoid();
 
     this.logger.debug(
-      `Creating doc ${docId} in workspace ${workspaceId} from markdown`
+      `Creating doc ${docId} in workspace ${workspaceId} from markdown`,
     );
 
     // Convert markdown to y-octo binary using the provided title
@@ -118,7 +124,7 @@ export class DocWriter {
       [binary],
       editorId,
       undefined,
-      'create_doc'
+      "create_doc",
     );
     this.emitDocUpdatesPushed({
       spaceId: workspaceId,
@@ -136,7 +142,7 @@ export class DocWriter {
           createdBy: editorId,
           updatedBy: editorId,
         },
-        editorId
+        editorId,
       );
 
       if (!(await this.runtime.getWorkspaceLifecycleActiveV1())) {
@@ -160,7 +166,7 @@ export class DocWriter {
     workspaceId: string,
     docId: string,
     fallbackTitle: string,
-    actorUserId: string
+    actorUserId: string,
   ): Promise<CreateDocResult> {
     const normalizedId = docId.trim();
     if (!normalizedId || !isOrdinaryWorkspaceDoc(workspaceId, normalizedId)) {
@@ -183,24 +189,24 @@ export class DocWriter {
       existing.creator ??
       (await this.runtime.getWorkspaceDocCreatorV1?.(
         workspaceId,
-        normalizedId
+        normalizedId,
       )) ??
       undefined;
     const maxAttempts = 16;
 
     try {
-      let persistedTitle = '';
+      let persistedTitle = "";
       let propertiesSynced = false;
       for (let attempt = 0; attempt < maxAttempts; attempt++) {
         const propertiesDoc = await this.storage.getDoc(
           workspaceId,
-          propertiesDocId
+          propertiesDocId,
         );
         const expectedPropsTs = propertiesDoc?.timestamp ?? 0;
         const facts = extractDocRecoveryFacts(
           docBuffer,
           propertiesDoc?.bin ? toBuffer(propertiesDoc.bin) : undefined,
-          normalizedId
+          normalizedId,
         );
         persistedTitle = facts.title;
 
@@ -226,7 +232,7 @@ export class DocWriter {
             },
             actorUserId,
             propertiesDoc,
-            expectedPropsTs
+            expectedPropsTs,
           );
           propertiesSynced = true;
           break;
@@ -241,7 +247,7 @@ export class DocWriter {
 
       if (!propertiesSynced) {
         throw new Error(
-          `Failed to update properties for doc ${normalizedId} in workspace ${workspaceId} after ${maxAttempts} CAS attempts`
+          `Failed to update properties for doc ${normalizedId} in workspace ${workspaceId} after ${maxAttempts} CAS attempts`,
         );
       }
 
@@ -250,7 +256,7 @@ export class DocWriter {
           workspaceId,
           normalizedId,
           persistedTitle || fallbackTitle,
-          actorUserId
+          actorUserId,
         );
       }
     } catch (error) {
@@ -278,10 +284,10 @@ export class DocWriter {
     workspaceId: string,
     docId: string,
     markdown: string,
-    editorId: string
+    editorId: string,
   ): Promise<UpdateDocResult> {
     this.logger.debug(
-      `Updating doc ${docId} in workspace ${workspaceId} from markdown`
+      `Updating doc ${docId} in workspace ${workspaceId} from markdown`,
     );
 
     // Fetch existing document
@@ -297,7 +303,7 @@ export class DocWriter {
       : Buffer.from(
           existingDoc.bin.buffer,
           existingDoc.bin.byteOffset,
-          existingDoc.bin.byteLength
+          existingDoc.bin.byteLength,
         );
     const delta = updateDocWithMarkdown(existingBinary, markdown, docId, {
       actorUserId: editorId,
@@ -309,7 +315,7 @@ export class DocWriter {
       workspaceId,
       docId,
       [delta],
-      editorId
+      editorId,
     );
     this.emitDocUpdatesPushed({
       spaceId: workspaceId,
@@ -323,10 +329,67 @@ export class DocWriter {
       workspaceId,
       docId,
       { updatedBy: editorId },
-      editorId
+      editorId,
     );
 
     return { success: true };
+  }
+
+  /**
+   * Loads the current state of a document, lets `mutate` change it through
+   * the Yjs API and pushes only the resulting delta. Used for structured edits
+   * (database blocks, doc links) that the markdown pipeline cannot express.
+   *
+   * @returns The mutation result; `null` if the document does not exist.
+   */
+  async mutateDoc<T>(
+    workspaceId: string,
+    docId: string,
+    editorId: string,
+    mutate: (doc: YDoc) => T,
+  ): Promise<T | null> {
+    const existingDoc = await this.storage.getDoc(workspaceId, docId);
+    if (!existingDoc?.bin) {
+      return null;
+    }
+
+    const doc = new YDoc({ guid: docId });
+    applyUpdate(doc, existingDoc.bin);
+    const before = encodeStateVector(doc);
+
+    let result!: T;
+    doc.transact(() => {
+      result = mutate(doc);
+    });
+
+    const delta = encodeStateAsUpdate(doc, before);
+    doc.destroy();
+    if (this.storage.isEmptyBin(delta)) {
+      return result;
+    }
+
+    const { timestamp } = await this.storage.pushDocUpdates(
+      workspaceId,
+      docId,
+      [delta],
+      editorId,
+    );
+    this.emitDocUpdatesPushed({
+      spaceId: workspaceId,
+      docId,
+      updates: [delta],
+      timestamp,
+      editor: editorId,
+    });
+
+    await this.updateDocProperties(
+      workspaceId,
+      docId,
+      { updatedBy: editorId },
+      editorId,
+    );
+
+    return result;
   }
 
   /**
@@ -341,10 +404,10 @@ export class DocWriter {
     workspaceId: string,
     docId: string,
     meta: { title?: string },
-    editorId: string
+    editorId: string,
   ): Promise<UpdateDocResult> {
     if (meta.title === undefined) {
-      throw new Error('No metadata provided');
+      throw new Error("No metadata provided");
     }
 
     this.logger.debug(`Updating doc meta ${docId} in workspace ${workspaceId}`);
@@ -359,7 +422,7 @@ export class DocWriter {
       : Buffer.from(
           existingDoc.bin.buffer,
           existingDoc.bin.byteOffset,
-          existingDoc.bin.byteLength
+          existingDoc.bin.byteLength,
         );
     const titleUpdate = updateDocTitle(existingBinary, meta.title, docId);
     if (!this.storage.isEmptyBin(titleUpdate)) {
@@ -367,7 +430,7 @@ export class DocWriter {
         workspaceId,
         docId,
         [titleUpdate],
-        editorId
+        editorId,
       );
       this.emitDocUpdatesPushed({
         spaceId: workspaceId,
@@ -382,7 +445,7 @@ export class DocWriter {
       workspaceId,
       docId,
       { updatedBy: editorId },
-      editorId
+      editorId,
     );
 
     if (!(await this.runtime.getWorkspaceLifecycleActiveV1())) {
@@ -392,17 +455,17 @@ export class DocWriter {
           Buffer.from(
             root.bin.buffer,
             root.bin.byteOffset,
-            root.bin.byteLength
+            root.bin.byteLength,
           ),
           docId,
-          meta.title
+          meta.title,
         );
         if (update && !this.storage.isEmptyBin(update)) {
           const { timestamp } = await this.storage.pushDocUpdates(
             workspaceId,
             workspaceId,
             [update],
-            editorId
+            editorId,
           );
           this.emitDocUpdatesPushed({
             spaceId: workspaceId,
@@ -422,7 +485,7 @@ export class DocWriter {
     workspaceId: string,
     docId: string,
     title: string,
-    editorId: string
+    editorId: string,
   ) {
     const toRootBuffer = (bin?: Uint8Array) =>
       bin
@@ -440,7 +503,7 @@ export class DocWriter {
       try {
         directUpdate = addDocToRootDoc(rootBin, docId, title);
       } catch (error) {
-        if (!errorMessage(error).includes('invalid_root_shape')) {
+        if (!errorMessage(error).includes("invalid_root_shape")) {
           throw error;
         }
         needsMigration = true;
@@ -457,9 +520,9 @@ export class DocWriter {
             [directUpdate],
             editorId,
             undefined,
-            'update_doc',
+            "update_doc",
             undefined,
-            expectedTs
+            expectedTs,
           );
           this.emitDocUpdatesPushed({
             spaceId: workspaceId,
@@ -478,7 +541,7 @@ export class DocWriter {
         }
       }
 
-      const executeMigration = async (): Promise<'done' | 'retry'> => {
+      const executeMigration = async (): Promise<"done" | "retry"> => {
         const latestRoot = await this.storage.getDoc(workspaceId, workspaceId);
         const latestExpectedTs = latestRoot?.timestamp ?? 0;
         const latestBin = toRootBuffer(latestRoot?.bin);
@@ -502,18 +565,18 @@ export class DocWriter {
           ];
         } catch (migrationError) {
           const msg = errorMessage(migrationError);
-          if (!msg.includes('invalid_root_shape')) {
+          if (!msg.includes("invalid_root_shape")) {
             throw migrationError;
           }
-          metrics.doc.counter('root_doc_register_skipped').add(1);
+          metrics.doc.counter("root_doc_register_skipped").add(1);
           this.logger.warn(
-            `Skipped registering doc ${docId} in root doc for workspace ${workspaceId} after migration fallback failed: ${msg}`
+            `Skipped registering doc ${docId} in root doc for workspace ${workspaceId} after migration fallback failed: ${msg}`,
           );
-          return 'done';
+          return "done";
         }
 
         if (batch.length === 0) {
-          return 'done';
+          return "done";
         }
 
         try {
@@ -523,9 +586,9 @@ export class DocWriter {
             batch,
             editorId,
             undefined,
-            'update_doc',
+            "update_doc",
             undefined,
-            latestExpectedTs
+            latestExpectedTs,
           );
           this.emitDocUpdatesPushed({
             spaceId: workspaceId,
@@ -534,19 +597,19 @@ export class DocWriter {
             timestamp,
             editor: editorId,
           });
-          return 'done';
+          return "done";
         } catch (pushError) {
           if (isRevisionConflict(pushError)) {
-            return 'retry';
+            return "retry";
           }
           throw pushError;
         }
       };
 
-      let outcome: 'done' | 'retry';
+      let outcome: "done" | "retry";
       if (this.mutex) {
         await using lock = await this.mutex.acquire(
-          `doc:root-migration:${workspaceId}`
+          `doc:root-migration:${workspaceId}`,
         );
         if (!lock) {
           await sleepBackoff(attempt);
@@ -556,14 +619,14 @@ export class DocWriter {
       } else {
         outcome = await executeMigration();
       }
-      if (outcome === 'done') {
+      if (outcome === "done") {
         return;
       }
       await sleepBackoff(attempt);
     }
 
     throw new Error(
-      `Failed to register doc ${docId} in root doc for workspace ${workspaceId} after ${maxAttempts} CAS attempts`
+      `Failed to register doc ${docId} in root doc for workspace ${workspaceId} after ${maxAttempts} CAS attempts`,
     );
   }
 
@@ -574,8 +637,8 @@ export class DocWriter {
     timestamp: number;
     editor?: string;
   }) {
-    this.event.emit('doc.updates.pushed', {
-      spaceType: 'workspace',
+    this.event.emit("doc.updates.pushed", {
+      spaceType: "workspace",
       spaceId: payload.spaceId,
       docId: payload.docId,
       updates: payload.updates,
@@ -590,7 +653,7 @@ export class DocWriter {
     props: { createdBy?: string; updatedBy?: string },
     editorId: string,
     preloadedPropertiesDoc?: DocRecord | null,
-    expectedCurrentTimestamp?: number
+    expectedCurrentTimestamp?: number,
   ) {
     if (!isOrdinaryWorkspaceDoc(workspaceId, docId)) {
       return;
@@ -610,7 +673,7 @@ export class DocWriter {
         : Buffer.from(
             existingDoc.bin.buffer,
             existingDoc.bin.byteOffset,
-            existingDoc.bin.byteLength
+            existingDoc.bin.byteLength,
           )
       : Buffer.alloc(0);
 
@@ -619,7 +682,7 @@ export class DocWriter {
       propertiesDocId,
       docId,
       props.createdBy,
-      props.updatedBy
+      props.updatedBy,
     );
     if (this.storage.isEmptyBin(update)) {
       return;
@@ -630,7 +693,7 @@ export class DocWriter {
       propertiesDocId,
       [update],
       editorId,
-      expectedCurrentTimestamp
+      expectedCurrentTimestamp,
     );
     this.emitDocUpdatesPushed({
       spaceId: workspaceId,

@@ -1078,3 +1078,47 @@ export function appendDocLinks(doc: YDoc, links: DocLinkInput[]): string[] {
   }
   return ids;
 }
+
+export function deleteDatabaseColumns(
+  doc: YDoc,
+  databaseId: string,
+  names: string[]
+): string[] {
+  const database = getDatabaseBlock(doc, databaseId);
+  const columns = columnsOf(database);
+  const cells = cellsOf(database);
+  const removed: string[] = [];
+  for (const key of names) {
+    const column = findColumn(database, key);
+    if (!column) {
+      throw new DatabaseDocError(`Column "${key}" not found.`);
+    }
+    if (column.get('type') === 'title') {
+      throw new DatabaseDocError('The title column cannot be deleted.');
+    }
+    const id = String(column.get('id'));
+    const name = String(column.get('name'));
+    const index = columns.toArray().findIndex(c => c.get('id') === id);
+    if (index >= 0) columns.delete(index, 1);
+    for (const row of cells.values()) {
+      if (row instanceof YMap) row.delete(id);
+    }
+    for (const view of viewsOf(database).toArray()) {
+      const viewColumns = view.get('columns');
+      if (viewColumns instanceof YArray) {
+        const at = viewColumns
+          .toArray()
+          .findIndex(c => c instanceof YMap && c.get('id') === id);
+        if (at >= 0) viewColumns.delete(at, 1);
+      }
+      for (const key of ['groupBy', 'groupProperties']) {
+        const value = view.get(key);
+        if (value instanceof YMap && value.get('columnId') === id) {
+          view.delete(key);
+        }
+      }
+    }
+    removed.push(name);
+  }
+  return removed;
+}

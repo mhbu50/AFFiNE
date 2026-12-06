@@ -14,6 +14,7 @@ import {
   addDatabaseViews,
   appendDocLinks,
   createDatabase,
+  deleteDatabaseColumns,
   deleteDatabaseRows,
   listDatabases,
   readDatabase,
@@ -300,4 +301,30 @@ test('relation, rollup and formula columns', t => {
       }),
     { message: /no row/ }
   );
+});
+
+test('deleteDatabaseColumns removes a column and its cells', t => {
+  const doc = createPageDoc();
+  const db = createDatabase(doc, {
+    title: 'Tasks',
+    columns: [
+      { name: 'Status', type: 'select', options: ['Open', 'Done'] },
+      { name: 'Hours', type: 'number' },
+    ],
+    views: [{ type: 'kanban', groupBy: 'Status' }],
+    rows: [{ title: 'A', values: { Status: 'Open', Hours: 2 } }],
+  });
+  t.deepEqual(deleteDatabaseColumns(doc, db.databaseId, ['Hours']), ['Hours']);
+  const content = readDatabase(doc, db.databaseId);
+  t.deepEqual(
+    content.columns.map(c => c.name),
+    ['Title', 'Status']
+  );
+  t.false('Hours' in content.rows[0].values);
+  t.throws(() => deleteDatabaseColumns(doc, db.databaseId, ['Title']), {
+    message: /title column/,
+  });
+  t.throws(() => deleteDatabaseColumns(doc, db.databaseId, ['Nope']), {
+    message: /not found/,
+  });
 });

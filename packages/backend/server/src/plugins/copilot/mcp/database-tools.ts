@@ -14,6 +14,7 @@ import {
   DATABASE_COLUMN_TYPES,
   DATABASE_VIEW_TYPES,
   DatabaseDocError,
+  deleteDatabaseColumns,
   deleteDatabaseRows,
   listDatabases,
   readDatabase,
@@ -498,6 +499,38 @@ export function buildDatabaseTools(ctx: DatabaseToolsContext): {
       })),
   });
 
+  const deleteColumns = defineTool({
+    name: 'delete_database_columns',
+    title: 'Delete Database Columns',
+    description:
+      'Remove columns (by name or id) from a database, with their cell values. The title column cannot be removed.',
+    parser: z.object({
+      docId: z.string().min(1),
+      databaseId: z.string().min(1),
+      columns: z.array(z.string().min(1)).min(1).max(100),
+    }),
+    inputSchema: {
+      type: 'object',
+      properties: {
+        docId: { type: 'string' },
+        databaseId: { type: 'string' },
+        columns: {
+          type: 'array',
+          items: { type: 'string' },
+          minItems: 1,
+          description: 'Column names or ids',
+        },
+      },
+      required: ['docId', 'databaseId', 'columns'],
+      additionalProperties: false,
+    },
+    execute: async ({ docId, databaseId, columns }, options) =>
+      writeDoc(docId, options.signal, doc => ({
+        databaseId,
+        deleted: deleteDatabaseColumns(doc, databaseId, columns),
+      })),
+  });
+
   const addViews = defineTool({
     name: 'add_database_views',
     title: 'Add Database Views',
@@ -588,6 +621,7 @@ export function buildDatabaseTools(ctx: DatabaseToolsContext): {
       updateRow,
       deleteRows,
       addColumns,
+      deleteColumns,
       addViews,
       appendLinks,
     ],

@@ -11,7 +11,19 @@ export function rollupSettings(property: Property) {
   const data = () => property.data$.value as RollupPropertyData;
   const relations = () =>
     ds.properties$.value.filter(id => ds.propertyTypeGet(id) === 'relation');
+  // relation columns of other databases that point at this one
+  const backlinks = () => {
+    const self = ds.foreign?.selfId();
+    return (ds.foreign?.databases() ?? []).flatMap(db =>
+      (ds.foreign?.properties(db.id) ?? [])
+        .filter(p => p.type === 'relation')
+        .filter(p => ds.foreign?.relationTarget?.(db.id, p.id) === self)
+        .map(p => ({ db, column: p }))
+    );
+  };
   const targetOf = () => {
+    const back = data().backlink;
+    if (back) return back.database;
     const rel = data().relation;
     return rel
       ? (ds.propertyDataGet(rel) as RelationPropertyData).target
@@ -24,17 +36,38 @@ export function rollupSettings(property: Property) {
     menu.subMenu({
       name: 'Relation',
       postfix: postfixText(
-        data().relation ? ds.propertyNameGet(data().relation as string) : 'None'
+        data().backlink
+          ? `${ds.foreign?.databases().find(d => d.id === data().backlink?.database)?.name ?? ''} ←`
+          : data().relation
+            ? ds.propertyNameGet(data().relation as string)
+            : 'None'
       ),
       options: {
-        title: { text: 'Relation column' },
-        items: relations().map(id =>
-          menu.action({
-            name: ds.propertyNameGet(id),
-            isSelected: data().relation === id,
-            select: () => update({ relation: id, property: null }),
-          })
-        ),
+        title: { text: 'Linked rows' },
+        items: [
+          ...relations().map(id =>
+            menu.action({
+              name: ds.propertyNameGet(id),
+              isSelected: !data().backlink && data().relation === id,
+              select: () =>
+                update({ relation: id, backlink: null, property: null }),
+            })
+          ),
+          ...backlinks().map(({ db, column }) =>
+            menu.action({
+              name: `${db.name} ← ${column.name}`,
+              isSelected:
+                data().backlink?.database === db.id &&
+                data().backlink?.column === column.id,
+              select: () =>
+                update({
+                  relation: null,
+                  backlink: { database: db.id, column: column.id },
+                  property: null,
+                }),
+            })
+          ),
+        ],
       },
     }),
     menu.subMenu({

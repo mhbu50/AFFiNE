@@ -10,6 +10,11 @@ import type { RollupFunction } from './functions.js';
 export type RollupPropertyData = {
   /** relation column of this database to follow */
   relation: string | null;
+  /**
+   * Instead of following a relation of this database, collect the rows of
+   * another database whose relation column links back to this row.
+   */
+  backlink?: { database: string; column: string } | null;
   /** column of the linked database to aggregate ('title' for the name) */
   property: string | null;
   fn: RollupFunction;
@@ -25,6 +30,10 @@ export const rollupPropertyModelConfig = rollupPropertyType.modelConfig<
   propertyData: {
     schema: zod.object({
       relation: zod.string().nullable(),
+      backlink: zod
+        .object({ database: zod.string(), column: zod.string() })
+        .nullable()
+        .optional(),
       property: zod.string().nullable(),
       fn: zod.string() as unknown as zod.ZodType<RollupFunction>,
     }),

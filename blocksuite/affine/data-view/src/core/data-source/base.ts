@@ -17,9 +17,15 @@ import type { ViewManager } from '../view-manager/view-manager.js';
 
 /** Read access to the other databases in the same document (relations). */
 export interface ForeignDatabaseAccess {
+  /** id of the database this data source belongs to */
+  selfId(): string;
+  /** the database a relation column links to */
+  relationTarget(databaseId: string, propertyId: string): string | null;
   databases(): { id: string; name: string }[];
   properties(databaseId: string): { id: string; name: string; type: string }[];
   rows(databaseId: string): { id: string; title: string }[];
+  /** ids of the rows a relation cell links to */
+  links(databaseId: string, rowId: string, propertyId: string): string[];
   /** Plain JS value of one cell: number, boolean, string, string[] or null. */
   cell(databaseId: string, rowId: string, propertyId: string): unknown;
 }

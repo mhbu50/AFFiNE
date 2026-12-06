@@ -63,6 +63,22 @@ type SpacialProperty = {
   valueGet: (rowId: string, propertyId: string) => unknown;
 };
 
+// Data sources of *other* databases, used to evaluate their rollups and
+// formulas (a goal's progress can be the average of its projects' progress).
+const foreignSources = new WeakMap<
+  DatabaseBlockModel,
+  DatabaseBlockDataSource
+>();
+let computeDepth = 0;
+function foreignSource(model: DatabaseBlockModel): DatabaseBlockDataSource {
+  let source = foreignSources.get(model);
+  if (!source) {
+    source = new DatabaseBlockDataSource(model);
+    foreignSources.set(model, source);
+  }
+  return source;
+}
+
 export class DatabaseBlockDataSource extends DataSourceBase {
   override get parentProvider() {
     return this._model.store.provider;
@@ -130,6 +146,14 @@ export class DatabaseBlockDataSource extends DataSourceBase {
 
   /** Read access to the other databases of the same document. */
   foreign: ForeignDatabaseAccess = {
+    selfId: () => this._model.id,
+    relationTarget: (databaseId, propertyId) => {
+      const column = this.databaseModels()
+        .find(v => v.id === databaseId)
+        ?.props.columns$.value.find(c => c.id === propertyId);
+      const target = (column?.data as { target?: string } | undefined)?.target;
+      return column?.type === 'relation' && target ? target : null;
+    },
     databases: () =>
       this.databaseModels()
         .filter(m => m.id !== this._model.id)
@@ -154,6 +178,11 @@ export class DatabaseBlockDataSource extends DataSourceBase {
         title: (c as { text?: { toString(): string } }).text?.toString() ?? '',
       }));
     },
+    links: (databaseId, rowId, propertyId) => {
+      const m = this.databaseModels().find(v => v.id === databaseId);
+      const value = m ? getCell(m, rowId, propertyId)?.value : null;
+      return Array.isArray(value) ? (value as string[]) : [];
+    },
     cell: (databaseId, rowId, propertyId) => {
       const m = this.databaseModels().find(v => v.id === databaseId);
       const row = m?.children.find(c => c.id === rowId);
@@ -165,6 +194,10 @@ export class DatabaseBlockDataSource extends DataSourceBase {
       }
       const column = m.props.columns$.value.find(c => c.id === propertyId);
       if (!column) return null;
+      if (column.type === 'rollup' || column.type === 'formula') {
+        // computed by the other database's own data source
+        return foreignSource(m).cellValueGet(rowId, propertyId);
+      }
       return plainValue(
         column.type,
         getCell(m, rowId, propertyId)?.value,
@@ -199,25 +232,41 @@ export class DatabaseBlockDataSource extends DataSourceBase {
 
   private rollupValue(rowId: string, propertyId: string) {
     const key = `${rowId}:${propertyId}`;
-    if (this._computing.has(key)) return null;
+    // a chain of rollups across databases must end
+    if (this._computing.has(key) || computeDepth > 8) return null;
     this._computing.add(key);
+    computeDepth++;
     try {
       const data = this.propertyDataGet(propertyId) as RollupPropertyData;
-      if (!data?.relation) return null;
-      const relation = this.propertyDataGet(
-        data.relation
-      ) as RelationPropertyData;
-      if (!relation?.target) return null;
-      const ids = (this.cellValueGet(rowId, data.relation) as string[]) ?? [];
-      const values = ids.map(id =>
-        this.foreign.cell(
-          relation.target as string,
-          id,
-          data.property ?? 'title'
-        )
+      if (!data) return null;
+      const property = data.property ?? 'title';
+      let database: string;
+      let ids: string[];
+      if (data.backlink) {
+        // rows of another database that link back to this row
+        database = data.backlink.database;
+        const { column } = data.backlink;
+        ids = this.foreign
+          .rows(database)
+          .filter(r =>
+            this.foreign.links(database, r.id, column).includes(rowId)
+          )
+          .map(r => r.id);
+      } else {
+        if (!data.relation) return null;
+        const relation = this.propertyDataGet(
+          data.relation
+        ) as RelationPropertyData;
+        if (!relation?.target) return null;
+        database = relation.target;
+        ids = (this.cellValueGet(rowId, data.relation) as string[]) ?? [];
+      }
+      return computeRollup(
+        ids.map(id => this.foreign.cell(database, id, property)),
+        data.fn
       );
-      return computeRollup(values, data.fn);
     } finally {
+      computeDepth--;
       this._computing.delete(key);
     }
   }

@@ -12,7 +12,7 @@ export const listPrefix = css`
   .affine-list-block__numbered {
     min-width: 22px;
     height: 24px;
-    margin-left: 2px;
+    margin-inline-start: 2px;
   }
 
   .affine-list-block__todo-prefix {
@@ -56,6 +56,16 @@ export const listBlockStyles = css`
   .affine-list-rich-text-wrapper {
     position: relative;
     display: flex;
+  }
+  /*
+   * The marker and the indentation follow the direction of the item's own
+   * text (the inline editor resolves it with dir="auto"), so Arabic items get
+   * their bullet or number on the right.
+   */
+  .affine-list-block-container:has(
+    > .affine-list-rich-text-wrapper [dir='auto']:dir(rtl)
+  ) {
+    direction: rtl;
   }
   .affine-list-rich-text-wrapper rich-text {
     flex: 1;

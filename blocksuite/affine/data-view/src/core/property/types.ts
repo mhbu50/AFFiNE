@@ -1,8 +1,10 @@
+import type { MenuConfig } from '@blocksuite/affine-components/context-menu';
 import type { Disposable } from '@blocksuite/global/disposable';
 import type { ZodType } from 'zod';
 
 import type { DataSource } from '../data-source/base.js';
 import type { TypeInstance } from '../logical/type.js';
+import type { Property } from '../view-manager/property.js';
 
 export type WithCommonPropertyConfig<T = {}> = T & {
   dataSource: DataSource;
@@ -88,6 +90,8 @@ export type PropertyConfig<Data, RawValue = unknown, JsonValue = unknown> = {
     defaultShow?: boolean;
   };
   minWidth?: number;
+  /** extra items in the column menu, e.g. which database a relation links to */
+  settings?: (property: Property<any, any, any>) => MenuConfig[];
   addGroup?: (
     config: WithCommonPropertyConfig<{
       text: string;

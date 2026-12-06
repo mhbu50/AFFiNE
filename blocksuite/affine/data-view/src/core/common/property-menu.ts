@@ -58,6 +58,9 @@ export const typeConfig = (property: Property) => {
           ],
         },
       }),
+      ...(property.view.propertyMetas$.value
+        .find(v => v.type === property.type$.value)
+        ?.config.settings?.(property) ?? []),
     ],
   });
 };

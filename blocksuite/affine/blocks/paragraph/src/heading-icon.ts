@@ -41,7 +41,7 @@ export class ParagraphHeadingIcon extends SignalWatcher(
       align-items: start;
       margin-top: 0.3em;
       position: absolute;
-      left: 0;
+      inset-inline-start: 0;
       transform: translateX(-80px);
       border-radius: 4px;
       padding: 2px;

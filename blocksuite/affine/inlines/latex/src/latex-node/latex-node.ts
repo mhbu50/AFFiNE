@@ -140,6 +140,8 @@ export class AffineLatexNode extends SignalWatcher(
               );
             } else {
               try {
+                // Math is always typeset left-to-right, even in RTL documents.
+                latexContainer.setAttribute('dir', 'ltr');
                 katex.render(latex, latexContainer, {
                   displayMode: false,
                 });

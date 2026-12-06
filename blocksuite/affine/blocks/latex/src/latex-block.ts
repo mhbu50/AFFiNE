@@ -40,6 +40,8 @@ export class LatexBlockComponent extends CaptionedBlockComponent<LatexBlockModel
 
     const katexContainer = this._katexContainer;
     if (!katexContainer) return;
+    // Math is always typeset left-to-right, even inside RTL documents.
+    katexContainer.setAttribute('dir', 'ltr');
 
     disposables.add(
       effect(() => {

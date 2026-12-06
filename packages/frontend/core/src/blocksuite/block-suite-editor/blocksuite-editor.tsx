@@ -246,7 +246,13 @@ const BlockSuiteEditorImpl = ({
     <div
       {...props}
       data-testid={`editor-${page.id}`}
-      dir={enableEditorRTL ? 'rtl' : 'ltr'}
+      // Follow the interface language direction (set on <html> for RTL
+      // languages) unless the experimental RTL flag forces right-to-left.
+      dir={
+        enableEditorRTL || document.documentElement.dir === 'rtl'
+          ? 'rtl'
+          : 'ltr'
+      }
       className={clsx(
         `editor-wrapper ${mode}-mode`,
         styles.docEditorRoot,

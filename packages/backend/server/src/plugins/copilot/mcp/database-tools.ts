@@ -60,6 +60,9 @@ const columnParser = z.object({
   property: z.string().min(1).optional(),
   fn: z.enum(ROLLUP_FUNCTIONS).optional(),
   expression: z.string().max(2000).optional(),
+  backlink: z
+    .object({ database: z.string().min(1), column: z.string().min(1) })
+    .optional(),
 });
 
 const viewParser = z.object({
@@ -131,6 +134,17 @@ const columnSchema = {
       type: 'string',
       description:
         'rollup: column of the linked database to aggregate (default: its title)',
+    },
+    backlink: {
+      type: 'object',
+      description:
+        "rollup: use instead of 'relation' to aggregate the rows of another database whose relation column links back to each row here (e.g. on Areas: { database: 'Goals', column: 'Area' })",
+      properties: {
+        database: { type: 'string', description: 'id or title' },
+        column: { type: 'string', description: 'relation column name' },
+      },
+      required: ['database', 'column'],
+      additionalProperties: false,
     },
     fn: {
       type: 'string',

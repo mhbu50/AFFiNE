@@ -262,6 +262,12 @@ test('relation, rollup and formula columns', t => {
       fn: 'sum',
     },
     { name: 'Label', type: 'formula', expression: 'prop("Title") + "!"' },
+    {
+      name: 'Goal count',
+      type: 'rollup',
+      backlink: { database: 'Goals', column: 'Area' },
+      fn: 'count',
+    },
   ]);
   const health = areas.rowIds[0];
   updateDatabaseRow(doc, areas.databaseId, health, {
@@ -286,6 +292,17 @@ test('relation, rollup and formula columns', t => {
         values: { 'Total weight': 1 },
       }),
     { message: /computed/ }
+  );
+  t.throws(
+    () =>
+      addDatabaseColumns(doc, areas.databaseId, [
+        {
+          name: 'Bad2',
+          type: 'rollup',
+          backlink: { database: 'Goals', column: 'Weight' },
+        },
+      ]),
+    { message: /not a relation/ }
   );
   t.throws(
     () =>

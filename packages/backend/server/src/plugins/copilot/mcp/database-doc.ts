@@ -91,6 +91,11 @@ export interface DatabaseColumnInput {
   fn?: (typeof ROLLUP_FUNCTIONS)[number];
   /** formula: e.g. prop("Price") * prop("Qty") */
   expression?: string;
+  /**
+   * rollup: instead of "relation", collect the rows of another database
+   * whose relation column points back at each row of this one.
+   */
+  backlink?: { database: string; column: string };
 }
 
 export interface DatabaseViewInput {
@@ -396,6 +401,8 @@ function titleColumnOf(database: YMap<unknown>) {
 
 interface ColumnContext {
   doc: YDoc;
+  /** id of the database the column is added to */
+  selfId: string;
   /** columns of the database being built, already converted to plain objects */
   siblings: Array<Record<string, unknown>>;
 }
@@ -455,19 +462,9 @@ function buildColumn(
     data.target = findDatabaseByKey(ctx.doc, input.target);
   }
   if (input.type === 'rollup') {
-    if (!input.relation || !ctx) {
+    if ((!input.relation && !input.backlink) || !ctx) {
       throw new DatabaseDocError(
-        `Rollup column "${input.name}" needs "relation" (a relation column of this database).`
-      );
-    }
-    const relation = ctx.siblings.find(
-      c =>
-        c.type === 'relation' &&
-        (c.name === input.relation || c.id === input.relation)
-    );
-    if (!relation) {
-      throw new DatabaseDocError(
-        `Rollup "${input.name}": relation column "${input.relation}" not found (it must come first).`
+        `Rollup column "${input.name}" needs "relation" (a relation column of this database) or "backlink" (a relation column of another database that links here).`
       );
     }
     const fn = input.fn ?? 'count';
@@ -476,13 +473,46 @@ function buildColumn(
         `Rollup "${input.name}": unknown fn "${fn}", use ${ROLLUP_FUNCTIONS.join(', ')}.`
       );
     }
+    let targetId: string;
+    if (input.backlink) {
+      targetId = findDatabaseByKey(ctx.doc, input.backlink.database);
+      const other = getDatabaseBlock(ctx.doc, targetId);
+      const column = findColumn(other, input.backlink.column);
+      const linked = column
+        ? (fromY(column.get('data')) as Record<string, unknown>)?.target
+        : undefined;
+      if (!column || column.get('type') !== 'relation') {
+        throw new DatabaseDocError(
+          `Rollup "${input.name}": "${input.backlink.column}" is not a relation column of "${input.backlink.database}".`
+        );
+      }
+      if (linked !== ctx.selfId) {
+        throw new DatabaseDocError(
+          `Rollup "${input.name}": "${input.backlink.column}" does not link to this database.`
+        );
+      }
+      data.relation = null;
+      data.backlink = { database: targetId, column: String(column.get('id')) };
+    } else {
+      const relation = ctx.siblings.find(
+        c =>
+          c.type === 'relation' &&
+          (c.name === input.relation || c.id === input.relation)
+      );
+      if (!relation) {
+        throw new DatabaseDocError(
+          `Rollup "${input.name}": relation column "${input.relation}" not found (it must come first).`
+        );
+      }
+      targetId = String((relation.data as Record<string, unknown>).target);
+      data.relation = relation.id;
+    }
     let property = 'title';
     if (input.property && input.property !== 'title') {
-      const target = getDatabaseBlock(
-        ctx.doc,
-        String((relation.data as Record<string, unknown>).target)
+      const column = findColumn(
+        getDatabaseBlock(ctx.doc, targetId),
+        input.property
       );
-      const column = findColumn(target, input.property);
       if (!column) {
         throw new DatabaseDocError(
           `Rollup "${input.name}": column "${input.property}" not found in the linked database.`
@@ -490,7 +520,6 @@ function buildColumn(
       }
       property = String(column.get('id'));
     }
-    data.relation = relation.id;
     data.property = property;
     data.fn = fn;
   }
@@ -869,7 +898,7 @@ export function createDatabase(
 
   const built: Array<Record<string, unknown>> = [];
   for (const c of input.columns) {
-    built.push(buildColumn(c, { doc, siblings: built }));
+    built.push(buildColumn(c, { doc, selfId: databaseId, siblings: built }));
   }
   columnsOf(database).push([
     toY(titleColumn) as YMap<unknown>,
@@ -1011,7 +1040,9 @@ export function addDatabaseColumns(
         type: c.get('type'),
         data: fromY(c.get('data')) as Record<string, unknown>,
       }));
-    const column = toY(buildColumn(input, { doc, siblings })) as YMap<unknown>;
+    const column = toY(
+      buildColumn(input, { doc, selfId: databaseId, siblings })
+    ) as YMap<unknown>;
     columnsOf(database).push([column]);
     const info = describeColumn(column);
     added.push(info);
